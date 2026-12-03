@@ -55,6 +55,9 @@ type Config struct {
 	HandledModel string `json:"handledModel"`
 	// Kundenschutz: Tastatur & Maus während der Monitor-Ansicht NICHT sperren (Standard: sperren)
 	NoInputLock bool `json:"noInputLock"`
+	// TV-Kanal (DLNA): von der Webseite gesteuert, hier nur zwischengespeichert
+	ChannelEnabled bool   `json:"channelEnabled"`
+	ChannelName    string `json:"channelName"`
 }
 
 func defaultConfig() Config {
@@ -126,6 +129,8 @@ type App struct {
 	metaMu   sync.Mutex
 	metaKey  string
 	metaData FileMeta
+
+	ch channelState // TV-Kanal (channel.go)
 }
 
 // printerState: Druckerdaten (live) + Angaben aus der Slicer-Datei, wie sie die Vollbildansicht braucht.
@@ -203,6 +208,7 @@ func main() {
 	go app.autoModelLoop()
 	go app.pushLoop()
 	go app.frameLoop()
+	go app.channelManager()
 	go app.shutdownLoop()
 	go app.inputLockLoop()
 	// --autostart (Windows-Start, nach einem Update): gespeicherte Einstellungen übernehmen und

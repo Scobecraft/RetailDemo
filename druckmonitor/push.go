@@ -271,6 +271,11 @@ func (a *App) pushState(post postFunc, c Config) (bool, error) {
 		ClearPlat  int64         `json:"clear_platform"`
 		InputLock  *RemoteLock   `json:"input_lock"`
 		FrameEvery float64       `json:"frame_every_s"`
+		Channel    *struct {
+			Enabled bool          `json:"enabled"`
+			Name    string        `json:"name"`
+			Items   []ChannelItem `json:"items"`
+		} `json:"channel"`
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&r)
 	a.serverNeedsInfo = r.NeedInfo && pcInfo == nil
@@ -287,6 +292,9 @@ func (a *App) pushState(post postFunc, c Config) (bool, error) {
 	a.onShutdownPlan(r.Shutdown)
 	a.onClearPlatform(r.ClearPlat)
 	a.onRemoteInputLock(r.InputLock)
+	if r.Channel != nil {
+		a.setChannel(r.Channel.Enabled, r.Channel.Name, r.Channel.Items)
+	}
 	return r.Watching, nil
 }
 

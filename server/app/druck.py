@@ -179,7 +179,9 @@ def make_router(data_dir: Path, require_device: Callable, require_viewer: Callab
                 # Kundenschutz von der Webseite sperren/entsperren
                 "input_lock": remote_lock if remote_lock["seq"] else None,
                 "model_override": ({"id": o["id"], "name": o["name"], "url": "/api/druck/override/file"}
-                                   if (o := model_override()) else None)}
+                                   if (o := model_override()) else None),
+                # TV-Kanal (DLNA-Sender am PC): Werbe-Videos als Netzwerk-Sender für Fernseher
+                "channel": (hooks["channel"]() if hooks.get("channel") else None)}
 
     # ------------------------------------------------ Programm-Updates
 

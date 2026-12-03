@@ -1156,12 +1156,14 @@
           <div class="set-group">Updates</div>
           <button data-set="appUpdateSettings"><span class="set-ic">📱</span><b>Demo- & Admin-App</b><small>APK hochladen und verteilen</small></button>
           <button data-set="druckUpdateSettings"><span class="set-ic">💻</span><b>Druckmonitor</b><small>Installer für den PC</small></button>
+          <button data-set="channelSettings"><span class="set-ic">📺</span><b>TV-Kanal</b><small>Fernseher im Laden (Netzwerk)</small></button>
         </nav>
         <div class="settings">
           <div class="panel" id="storeSettings"></div>
           <div class="panel" id="behaviourSettings" hidden></div>
           <div class="panel" id="scheduleSettings" hidden></div>
           <div class="panel" id="promoSettings" hidden></div>
+          <div class="panel" id="channelSettings" hidden></div>
           <div class="panel" id="bloatSettings" hidden></div>
           <div class="panel" id="shutdownSettings" hidden></div>
           <div class="panel" id="filterSettings" hidden></div>
@@ -1954,6 +1956,23 @@ function renderSettings() {
       druck_promo_duration_s: +promoDur.input.value || s.druck_promo_duration_s,
       druck_promo_title: promoTitle.value, druck_promo_subtitle: promoSub.value,
     }, "Gespeichert – Handys übernehmen es beim nächsten Abgleich") }, "Speichern"));
+
+  // TV-Kanal (Druckmonitor-PC macht einen Netzwerk-Sender für Fernseher im Laden)
+  const chOn = el("input", { type: "checkbox", checked: !!s.channel_enabled, style: "accent-color:var(--accent);width:16px;height:16px" });
+  const chName = el("input", { type: "text", value: s.channel_name || "Schaufenster-Kanal", maxlength: 60 });
+  const chPl = el("select", {}, el("option", { value: 0, selected: !s.channel_playlist_id }, "Alle Medien"),
+    ...(state.playlists || []).map(pl => el("option", { value: pl.id, selected: +s.channel_playlist_id === pl.id }, pl.name)));
+  $("#channelSettings").replaceChildren(
+    el("h3", {}, "TV-Kanal für Fernseher im Laden"),
+    el("p", { class: "sub" }, "Der Druckmonitor-PC spielt die Werbe-Videos als durchgehenden Kanal im Netzwerk ab – Fernseher im selben WLAN finden ihn unter „Quellen → Netzwerk / Medienserver“. Während wirklich gedruckt wird, erscheint zwischendurch automatisch das Live-Bild des 3D-Druckers (wie in der Handy-Demo)."),
+    el("label", { class: "toggles" }, el("label", {}, chOn, " TV-Kanal einschalten")),
+    el("label", {}, "Name des Kanals (so heißt er am Fernseher)"), chName,
+    el("label", {}, "Welche Videos?"), chPl,
+    el("button", { class: "btn primary block", onclick: () => saveSettings({
+      channel_enabled: chOn.checked ? 1 : 0, channel_name: chName.value.trim() || "Schaufenster-Kanal",
+      channel_playlist_id: +chPl.value || 0,
+    }, "Gespeichert – der Druckmonitor-PC übernimmt es in wenigen Sekunden") }, "Speichern"),
+    el("p", { class: "muted", style: "font-size:12px" }, "Voraussetzung: Der Druckmonitor läuft auf einem PC im selben WLAN wie die Fernseher. Findet ein TV den Kanal nicht, blockiert meist der Router die Geräte-zu-Geräte-Kommunikation (Client-Isolation/Multicast)."));
 
   // Bloatware
   const bloatOn = el("input", { type: "checkbox", checked: !!s.remove_bloatware, style: "accent-color:var(--accent);width:16px;height:16px" });

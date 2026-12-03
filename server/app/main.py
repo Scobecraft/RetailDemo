@@ -85,6 +85,9 @@ DEFAULT_SETTINGS = {
     "druck_promo_duration_s": 10,
     # Handys: Apps, die nicht vom Hersteller stammen (Bloatware, von Kunden installiert), löschen (0/1)
     "remove_bloatware": 0,
+    # TV-Kanal (Druckmonitor-PC): Werbe-Videos als Netzwerk-Sender für Fernseher im Laden (0/1)
+    "channel_enabled": 0,
+    "channel_playlist_id": 0,  # 0 = Standard-Playlist / alle Medien
 }
 # Text-Einstellungen
 TEXT_SETTINGS = {
@@ -96,6 +99,7 @@ TEXT_SETTINGS = {
     # Texte der 3D-Druck-Einblendung
     "druck_promo_title": "Wir haben jetzt auch 3D-Drucker!",
     "druck_promo_subtitle": "Schaut doch gerne zu – live aus unserem Laden.",
+    "channel_name": "Schaufenster-Kanal",
     # Apps, die beim Bloatware-Entfernen bleiben sollen: ein Paketname pro Zeile
     "bloatware_keep": "",
 }
@@ -126,8 +130,8 @@ def clean_domains(text: str) -> list[str]:
                 break
     return out
 # Einstellungen, bei denen 0 "aus" bedeutet
-ZERO_ALLOWED = {"cleanup_interval_h", "remove_bloatware", "druck_promo_every_n", "media_transition"}
-BOOL_SETTINGS = {"remove_bloatware", "media_transition"}
+ZERO_ALLOWED = {"cleanup_interval_h", "remove_bloatware", "druck_promo_every_n", "media_transition", "channel_enabled", "channel_playlist_id"}
+BOOL_SETTINGS = {"remove_bloatware", "media_transition", "channel_enabled"}
 PACKAGE_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$")
 
 
@@ -1726,6 +1730,31 @@ converter_router, register_convert_upload = make_converter_router(DATA_DIR, requ
 app.include_router(converter_router)
 _druck_hooks["register_media"] = _register_media
 _druck_hooks["add_to_playlists"] = _add_to_playlists
+
+
+def _channel_config() -> dict:
+    """TV-Kanal-Einstellungen + Videoliste für den Druckmonitor-PC (DLNA-Sender)."""
+    with db() as c:
+        s = get_settings(c)
+        name = s.get("channel_name") or "Schaufenster-Kanal"
+        if not s.get("channel_enabled"):
+            return {"enabled": False, "name": name, "items": []}
+        pid = s.get("channel_playlist_id") or 0
+        if pid:
+            rows = c.execute("SELECT m.* FROM playlist_items pi JOIN media m ON m.id=pi.media_id "
+                             "WHERE pi.playlist_id=? ORDER BY pi.position", (pid,)).fetchall()
+        else:
+            rows = c.execute("SELECT * FROM media ORDER BY created_at").fetchall()
+        items = []
+        for r in rows:
+            if (r["type"] or "") != "video":
+                continue
+            items.append({"id": r["id"], "url": f"/api/media/{r['id']}/file", "sha256": r["sha256"],
+                          "type": r["type"], "mime": r["mime"], "duration_s": r["duration_s"] or 0})
+        return {"enabled": True, "name": name, "items": items}
+
+
+_druck_hooks["channel"] = _channel_config
 
 
 def _print_alerts(kind: str, info: dict):
