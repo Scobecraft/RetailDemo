@@ -78,6 +78,19 @@ func (a *App) setChannel(enabled bool, name string, items []ChannelItem) {
 	}
 }
 
+// channelStatus liefert für die lokale Oberfläche, ob der TV-Sender an/aus/am-Starten ist.
+func (a *App) channelStatus() map[string]any {
+	a.ch.mu.Lock()
+	defer a.ch.mu.Unlock()
+	on := a.ch.enabled && a.ch.httpUp && a.ch.ffmpeg != "" && len(a.ch.segs) > 0
+	return map[string]any{
+		"enabled":  a.ch.enabled,
+		"on":       on,
+		"name":     a.ch.name,
+		"printing": a.ch.printing,
+	}
+}
+
 func itemSig(items []ChannelItem) string {
 	ids := make([]string, 0, len(items))
 	for _, it := range items {
@@ -339,6 +352,9 @@ func (a *App) startChannelHTTP(name string) error {
 	go func() { _ = http.Serve(ln, mux) }()
 	go a.ssdpResponder(name) // dlna.go
 	go a.cameraLoop(channelDir(a))
+	a.ch.mu.Lock()
+	a.ch.httpUp = true
+	a.ch.mu.Unlock()
 	log.Printf("Schaufenster-Kanal läuft: http://%s:%d/channel.ts (IP %s)", primaryIP(), channelPort, primaryIP())
 	return nil
 }

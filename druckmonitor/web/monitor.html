@@ -45,6 +45,8 @@
   .live i { width: 10px; height: 10px; border-radius: 50%; background: currentColor; animation: pulse 1.6s ease-in-out infinite; }
   .live.off { background: rgba(255,77,77,.14); color: var(--red); }
   .live.wait { background: rgba(139,144,155,.14); color: var(--muted); }
+  .live.tvon { background: rgba(62,207,142,.14); color: #3ecf8e; }
+  .live.wait i { animation: none; }
   @keyframes pulse { 0%,100% { opacity: 1; box-shadow: 0 0 0 0 rgba(255,122,0,.6);} 50% { opacity: .5; box-shadow: 0 0 0 6px rgba(255,122,0,0);} }
   .clock { text-align: right; font-variant-numeric: tabular-nums; }
   .clock .t { font-size: 28px; font-weight: 600; }
@@ -189,6 +191,8 @@
     <div class="spacer"></div>
     <div class="live wait" id="live"><i></i><span>VERBINDE</span></div>
     <div class="divider"></div>
+    <div class="live wait" id="tvchip"><i></i><span>TV …</span></div>
+    <div class="divider"></div>
     <div class="clock"><div class="t" id="t">--:--</div><div class="d" id="d"></div></div>
   </header>
 
@@ -293,6 +297,22 @@ function frameLoop() {
 
 function setLive(cls, text) {
   const l = $('live'); l.className = 'live ' + cls; l.querySelector('span').textContent = text;
+}
+
+// TV-Kanal-Anzeige oben rechts: „TV On" (grün), „TV Off" (grau) bzw. „TV startet …"
+function setTV(cls, text) {
+  const t = $('tvchip'); t.className = 'live ' + cls; t.querySelector('span').textContent = text;
+}
+async function channelLoop() {
+  for (;;) {
+    try {
+      const c = await (await fetch('api/channel/status', { cache: 'no-store' })).json();
+      if (!c.enabled) setTV('wait', 'TV Off');
+      else if (c.on) setTV('tvon', 'TV On');
+      else setTV('wait', 'TV startet …');
+    } catch (e) {}
+    await sleep(3000);
+  }
 }
 
 async function statusLoop() {
@@ -429,6 +449,7 @@ function reloadPage() {
 
 if (pageMode) startPageMode(); else frameLoop();
 statusLoop();
+channelLoop();
 
 // ---------- 3D-Modell ----------
 let pdata = null;

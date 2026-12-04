@@ -206,6 +206,19 @@
     </section>
 
     <section class="full">
+      <h2>TV-KANAL (FERNSEHER IM LADEN)</h2>
+      <div class="hint" style="margin-top:0">Damit die Fernseher im Laden den „Schaufenster-Kanal“ über das Netzwerk zeigen, braucht dieser PC einmalig <b>ffmpeg</b> (Video-Werkzeug) und eine <b>Firewall-Freigabe</b>. Dieser Knopf richtet beides automatisch ein.</div>
+      <div class="row" style="margin-top:12px">
+        <div class="hint" id="tvInfo" style="margin:0;font-size:15px">Status …</div>
+        <div style="display:flex;gap:8px;justify-content:flex-end">
+          <button class="primary" id="tvSetup">Alles Benötigte installieren</button>
+        </div>
+      </div>
+      <div class="result" id="tvRes"></div>
+      <div class="hint">Den Kanal selbst (ein/aus, Name, Videos) stellst du auf der Retail-Demo-Webseite unter Einstellungen → TV-Kanal ein. Die Firewall-Freigabe braucht ggf. Administratorrechte – klappt sie nicht, in der Windows-Firewall „Druckmonitor“ zulassen.</div>
+    </section>
+
+    <section class="full">
       <h2>WEBSEITE (RETAIL-DEMO-SERVER)</h2>
       <div class="twocol">
         <div>
@@ -252,6 +265,29 @@ function updateHint() {
   $('urlHint').querySelector('code').textContent = streamURL();
 }
 function show(el, cls, html) { el.className = 'result ' + cls; el.innerHTML = html; }
+
+// ---------- TV-Kanal: Status + „Alles Benötigte installieren" ----------
+async function tvStatusShow() {
+  try {
+    const c = await (await fetch('api/channel/status', { cache: 'no-store' })).json();
+    const info = $('tvInfo');
+    if (c.on) info.textContent = 'TV-Kanal läuft' + (c.name ? ' („' + c.name + '“)' : '') + ' – alles installiert.';
+    else if (c.enabled) info.textContent = 'TV-Kanal eingeschaltet – startet …';
+    else info.textContent = 'TV-Kanal ist auf der Webseite noch ausgeschaltet.';
+  } catch (e) {}
+}
+async function tvSetup() {
+  const btn = $('tvSetup'), el = $('tvRes');
+  btn.disabled = true; btn.textContent = 'Installiere …';
+  show(el, 'info', 'Installiere … das Herunterladen von ffmpeg kann 1–2 Minuten dauern. Bitte warten.');
+  try {
+    const r = await (await fetch('api/channel/setup', { method: 'POST' })).json();
+    if (r.ffmpeg) show(el, 'ok', '✓ ffmpeg installiert' + (r.firewall ? ' · Firewall-Freigabe eingerichtet' : '') + '. Der TV-Kanal ist startklar.');
+    else show(el, 'err', 'ffmpeg konnte nicht installiert werden: ' + esc(r.error || 'unbekannt') + '. Internetverbindung prüfen und erneut versuchen.');
+  } catch (e) { show(el, 'err', 'Fehler: ' + esc(e.message)); }
+  btn.disabled = false; btn.textContent = 'Alles Benötigte installieren';
+  tvStatusShow();
+}
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 async function init() {
@@ -278,6 +314,7 @@ async function init() {
   $('srvtoken').value = cfg.serverToken || '';
   pushStatusLoop();
   updateLoop();
+  tvStatusShow(); setInterval(tvStatusShow, 5000);
   setColor(cfg.modelColor || '#ff7a00');
   updateKind();
   updateHint();
@@ -534,6 +571,7 @@ async function start() {
   location.href = 'monitor';
 }
 $('go').onclick = start;
+$('tvSetup').onclick = tvSetup;
 
 init();
 </script>

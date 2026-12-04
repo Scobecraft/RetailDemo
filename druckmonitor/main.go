@@ -467,6 +467,36 @@ func (a *App) routes() http.Handler {
 		writeJSON(w, a.stream.Status())
 	})
 
+	// TV-Kanal-Status für die Oberfläche (oben rechts „TV On/Off")
+	mux.HandleFunc("/api/channel/status", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, a.channelStatus())
+	})
+
+	// „Alles Benötigte installieren": ffmpeg laden + Firewall freigeben
+	mux.HandleFunc("/api/channel/setup", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		res := map[string]any{"firewall": false, "ffmpeg": false}
+		if p, err := a.ensureFFmpeg(); err != nil {
+			res["error"] = err.Error()
+		} else {
+			a.ch.mu.Lock()
+			a.ch.ffmpeg = p
+			a.ch.mu.Unlock()
+			res["ffmpeg"] = true
+		}
+		ensureFirewall()
+		res["firewall"] = true
+		// Kanal-Schleife anstoßen, damit es sofort anläuft
+		select {
+		case a.ch.wake <- struct{}{}:
+		default:
+		}
+		writeJSON(w, res)
+	})
+
 	// Verbindung testen (für den Einstellungsdialog)
 	mux.HandleFunc("/api/test", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, probeURL(r.URL.Query().Get("url"), true))
