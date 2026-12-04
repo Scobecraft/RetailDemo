@@ -151,44 +151,102 @@ func localAddrFor(r *http.Request) string {
 }
 
 // ---------------------------------------------------------------- SSDP (Auffinden im Netzwerk)
+//
+// Wichtig: Ein PC hat oft mehrere Netzwerkkarten (WLAN + evtl. virtuelle Adapter von Hyper-V,
+// VMware, VirtualBox, Docker …). Ging die SSDP-Ankündigung nur über die „Standard"-Karte, landete
+// sie womöglich auf einem virtuellen Adapter – der Fernseher sah uns dann nicht, obwohl er z. B.
+// Sonos findet. Deshalb kündigen wir auf JEDER echten Karte an und antworten dort, wo gefragt wurde.
+
+type mcastIf struct {
+	iface net.Interface
+	ip    string
+}
+
+// multicastIfaces liefert alle aktiven Netzwerkkarten mit IPv4, die Multicast können (keine Loopback-).
+func multicastIfaces() []mcastIf {
+	var out []mcastIf
+	ifaces, _ := net.Interfaces()
+	for _, ifc := range ifaces {
+		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 || ifc.Flags&net.FlagMulticast == 0 {
+			continue
+		}
+		addrs, _ := ifc.Addrs()
+		for _, ad := range addrs {
+			if ipn, ok := ad.(*net.IPNet); ok {
+				ip4 := ipn.IP.To4()
+				if ip4 != nil && !ip4.IsLoopback() && !ip4.IsLinkLocalUnicast() {
+					out = append(out, mcastIf{ifc, ip4.String()})
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
 func (a *App) ssdpResponder(name string) {
 	uuid := a.dlnaUUID()
 	group := &net.UDPAddr{IP: net.IPv4(239, 255, 255, 250), Port: 1900}
-	conn, err := net.ListenMulticastUDP("udp4", nil, group)
-	if err != nil {
-		log.Println("SSDP: Multicast nicht möglich (Router blockt evtl.):", err)
-		return
-	}
-	_ = conn.SetReadBuffer(1 << 20)
-	location := func() string { return fmt.Sprintf("http://%s:%d/dlna/desc.xml", primaryIP(), channelPort) }
-
 	targets := []string{
 		"upnp:rootdevice",
 		"urn:schemas-upnp-org:device:MediaServer:1",
 		"urn:schemas-upnp-org:service:ContentDirectory:1",
+		"urn:schemas-upnp-org:service:ConnectionManager:1",
 		"uuid:" + uuid,
 	}
-	// regelmäßig „alive" ankündigen
-	go func() {
-		for {
-			for _, nt := range append([]string{}, targets...) {
-				usn := nt
-				if nt != "uuid:"+uuid {
-					usn = "uuid:" + uuid + "::" + nt
-				}
-				msg := "NOTIFY * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nCACHE-CONTROL: max-age=1800\r\n" +
-					"LOCATION: " + location() + "\r\nNT: " + nt + "\r\nNTS: ssdp:alive\r\n" +
-					"SERVER: Druckmonitor/1 UPnP/1.0 DMS/1.0\r\nUSN: " + usn + "\r\n\r\n"
-				out, _ := net.DialUDP("udp4", nil, group)
-				if out != nil {
-					_, _ = out.Write([]byte(msg))
-					out.Close()
-				}
-			}
-			time.Sleep(60 * time.Second)
+	usnFor := func(nt string) string {
+		if nt == "uuid:"+uuid {
+			return nt
 		}
-	}()
+		return "uuid:" + uuid + "::" + nt
+	}
+	locFor := func(ip string) string { return fmt.Sprintf("http://%s:%d/dlna/desc.xml", ip, channelPort) }
 
+	ifaces := multicastIfaces()
+	if len(ifaces) == 0 {
+		log.Println("SSDP: keine passende Netzwerkkarte gefunden")
+		return
+	}
+
+	// Empfangen: pro Netzwerkkarte dem Multicast beitreten und M-SEARCH beantworten.
+	for _, ni := range ifaces {
+		go a.ssdpListen(ni, group, targets, usnFor, locFor)
+	}
+
+	// Senden: „alive" regelmäßig über jede Netzwerkkarte ankündigen (mit der dortigen IP als LOCATION).
+	announce := func() {
+		for _, ni := range ifaces {
+			out, err := net.DialUDP("udp4", &net.UDPAddr{IP: net.ParseIP(ni.ip)}, group)
+			if err != nil {
+				continue
+			}
+			for _, nt := range targets {
+				msg := "NOTIFY * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nCACHE-CONTROL: max-age=1800\r\n" +
+					"LOCATION: " + locFor(ni.ip) + "\r\nNT: " + nt + "\r\nNTS: ssdp:alive\r\n" +
+					"SERVER: Druckmonitor/1 UPnP/1.0 DMS/1.0\r\nUSN: " + usnFor(nt) + "\r\n\r\n"
+				_, _ = out.Write([]byte(msg))
+			}
+			out.Close()
+		}
+	}
+	// Beim Start mehrmals schnell ankündigen (damit der TV uns gleich findet), danach regelmäßig.
+	for i := 0; i < 3; i++ {
+		announce()
+		time.Sleep(time.Second)
+	}
+	for {
+		announce()
+		time.Sleep(30 * time.Second)
+	}
+}
+
+func (a *App) ssdpListen(ni mcastIf, group *net.UDPAddr, targets []string, usnFor, locFor func(string) string) {
+	iface := ni.iface
+	conn, err := net.ListenMulticastUDP("udp4", &iface, group)
+	if err != nil {
+		return
+	}
+	_ = conn.SetReadBuffer(1 << 20)
 	buf := make([]byte, 2048)
 	for {
 		n, src, err := conn.ReadFromUDP(buf)
@@ -210,19 +268,20 @@ func (a *App) ssdpResponder(name string) {
 				}
 			}
 		}
-		for _, nt := range match {
-			usn := nt
-			if nt != "uuid:"+uuid {
-				usn = "uuid:" + uuid + "::" + nt
-			}
-			resp := "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\n" +
-				"LOCATION: " + location() + "\r\nST: " + nt + "\r\n" +
-				"SERVER: Druckmonitor/1 UPnP/1.0 DMS/1.0\r\nUSN: " + usn + "\r\n\r\n"
-			if out, e := net.DialUDP("udp4", nil, src); e == nil {
-				_, _ = out.Write([]byte(resp))
-				out.Close()
-			}
+		if len(match) == 0 {
+			continue
 		}
+		out, e := net.DialUDP("udp4", &net.UDPAddr{IP: net.ParseIP(ni.ip)}, src)
+		if e != nil {
+			continue
+		}
+		for _, nt := range match {
+			resp := "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\n" +
+				"LOCATION: " + locFor(ni.ip) + "\r\nST: " + nt + "\r\n" +
+				"SERVER: Druckmonitor/1 UPnP/1.0 DMS/1.0\r\nUSN: " + usnFor(nt) + "\r\n\r\n"
+			_, _ = out.Write([]byte(resp))
+		}
+		out.Close()
 	}
 }
 

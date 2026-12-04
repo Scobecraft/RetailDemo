@@ -305,6 +305,7 @@ func (a *App) runChannelFFmpeg(ctx context.Context, dir string) {
 }
 
 func (a *App) startChannelHTTP(name string) error {
+	ensureFirewall() // best effort: Windows-Firewall für Port 8092 / SSDP öffnen
 	ln, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", channelPort))
 	if err != nil {
 		return err
