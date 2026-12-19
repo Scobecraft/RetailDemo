@@ -1042,6 +1042,7 @@
               <button data-tab="editor"><span class="mi"></span><b>Video-Schnitt</b><small>Werbung schneiden, Text, Musik</small></button>
               <button data-tab="youtube"><span class="mi"></span><b>YouTube-Import</b><small>Werbung laden und einplanen</small></button>
               <button data-tab="label"><span class="mi"></span><b>Energielabel</b><small>Produkt scannen, EU-Label finden</small></button>
+              <button data-tab="offers"><span class="mi"></span><b>Angebote</b><small>Screenshot → Hochkant-Video</small></button>
             </div>
             <div class="menu-col" data-group="druck">
               <div class="menu-group">3D-Druck</div>
@@ -1090,6 +1091,7 @@
     <div data-page="converter" hidden></div>
     <div data-page="theft" hidden></div>
     <div data-page="label" hidden></div>
+    <div data-page="offers" hidden></div>
     <!-- YouTube-Import über ScobeTube (Inhalt baut youtube.js) -->
     <div data-page="youtube" hidden></div>
 
@@ -1369,6 +1371,7 @@ const MENU_ICONS = {
   slicer: '<path d="M12 2 3 7l9 5 9-5z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/>',
   theft: '<path d="M12 2 4 5v6c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V5z"/><circle cx="12" cy="10" r="2.2"/><path d="M12 12.2V15"/>',
   label: '<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M13 6.5 10 12.2h2.4L11.4 17.5 15 11.3h-2.4z"/>',
+  offers: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/><path d="M3 9h18"/>',
   converter: '<path d="M4 7h11l-3-3M20 17H9l3 3"/><path d="m12 9 3 1.7v3.6L12 16l-3-1.7v-3.6z"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   alerts: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
@@ -1437,6 +1440,7 @@ document.querySelectorAll("nav [data-tab]").forEach(b => b.addEventListener("cli
   showConverter(b.dataset.tab === "converter");
   showTheft(b.dataset.tab === "theft");
   showLabel(b.dataset.tab === "label");
+  showOffers(b.dataset.tab === "offers");
   showOps(b.dataset.tab);
 }));
 
@@ -2425,6 +2429,7 @@ api("/api/web/me").then(me => { managedByEnv = !!me.managed_by_env; showApp(); }
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css" integrity="sha512-mQ77VzAakzdpWdgfL/lM1ksNy89uFgibRQANsNneSTMD/bj0Y/8+94XMwYhnbzx8eki2hrbPpDm0vD0CiT2lcg==" crossorigin="anonymous" referrerpolicy="no-referrer">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css" integrity="sha512-6ZCLMiYwTeli2rVh3XAPxy3YoR5fVxGdH/pz+KMCzRY2M65Emgkw00Yqmhh8qLGeYQ3LbVZGdmOX9KUjSKr0TA==" crossorigin="anonymous" referrerpolicy="no-referrer">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js" integrity="sha512-OFs3W4DIZ5ZkrDhBFtsCP6JXtMEDGmhl0QPlmWYBJay40TT1n3gt2Xuw8Pf/iezgW9CdabjkNChRqozl/YADmg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="/offers.js"></script>
 <script src="/converter.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js" integrity="sha512-r6rDA7W6ZeQhvl8S7yRVQUKVHdexq+GAlNkNNqVC7YyIV+NwqCTJe2hDWCiffTyRNOeGEzRRJ9ifvRm/HCzGYg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha512-qZvrmS2ekKPF2mSznTQsxqPgnpkI4DNTlrdUmTzrDgektczlKNRRhy5X5AAOnx5S09ydFYWWNSfcEqDTTHgtNA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>

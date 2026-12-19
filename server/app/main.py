@@ -32,6 +32,7 @@ from .apkinfo import read_apk_info
 from .druck import make_router as make_druck_router
 from .druckjobs import make_jobs_router
 from .editor import make_editor_router
+from .offers import make_offers_router
 from .scobetube import make_scobetube_router
 from .alerts import Alerts, make_alerts_router
 from .activity import Activity, install as install_activity, make_activity_router
@@ -1710,6 +1711,7 @@ theft_router, _theft_status_for, _theft_set_cfg_path, _theft_check_missing = mak
 _theft_set_cfg_path(DATA_DIR)
 app.include_router(theft_router)
 app.include_router(make_energy_router(db, require_admin))
+app.include_router(make_offers_router(DATA_DIR, require_admin, _register_media, _add_to_playlists, delete_media))
 
 
 @app.on_event("startup")
