@@ -80,6 +80,14 @@ function renderOffers() {
     el("option", { value: "freenet" }, "freenet (Hellblau)"),
     el("option", { value: "congstar" }, "congstar (Gelb)"));
 
+  // Design-Stil
+  const style = el("select", {},
+    el("option", { value: "bold" }, "Bold / Prospekt (kräftig, mit Preis-Störer)"),
+    el("option", { value: "glass" }, "Elegant / Glas (dunkel, edel)"));
+
+  // Preis (Störer im Bold-Stil / Preis im Glas-Stil)
+  const price = el("input", { type: "text", maxlength: 22, placeholder: "z. B. 1 € oder 29,99 €" });
+
   const headline = el("input", { type: "text", maxlength: 80, placeholder: "z. B. Samsung Galaxy S25 mit Vodafone" });
   const period = el("input", { type: "text", maxlength: 90, placeholder: "z. B. Aktionszeitraum: 19.12. bis 24.12.2026" });
   const until = el("input", { type: "date", value: ofNextSaturday() });
@@ -107,6 +115,8 @@ function renderOffers() {
     fd.append("period", period.value.trim());
     fd.append("valid_until", until.value || "");
     fd.append("carrier", carrier.value || "");
+    fd.append("style", style.value || "bold");
+    fd.append("price", price.value.trim());
     if (phoneFile.files[0]) fd.append("phone", phoneFile.files[0]);
     fd.append("playlist_ids", JSON.stringify(selectedPls()));
     btn.disabled = true; status.textContent = "Video wird erstellt – das dauert ein paar Sekunden …";
@@ -115,7 +125,7 @@ function renderOffers() {
       toast("Angebots-Video erstellt und in die Playlist gelegt");
       file.value = ""; pickName.textContent = "Noch kein Bild gewählt"; preview.style.display = "none";
       phoneFile.value = ""; phoneName.textContent = "optional"; phonePrev.style.display = "none"; phoneClear.style.display = "none";
-      headline.value = ""; period.value = ""; status.textContent = "";
+      headline.value = ""; period.value = ""; price.value = ""; status.textContent = "";
       await loadOfferList();
       if (typeof loadAll === "function") loadAll().catch(() => {}); // Mediathek/Playlists aktualisieren
     } catch (e) { status.textContent = "Fehler: " + e.message; }
@@ -129,10 +139,12 @@ function renderOffers() {
       el("div", { class: "ofrow" }, pick, pickName),
       preview,
       el("label", { class: "oflbl" }, "Anbieter (bestimmt die Farben im Hintergrund)"), carrier,
-      el("label", { class: "oflbl" }, "Handy-Foto (optional, erscheint als Hero-Bild)"),
+      el("label", { class: "oflbl" }, "Design-Stil"), style,
+      el("label", { class: "oflbl" }, "Handy-Foto (optional, freigestelltes PNG mit transparentem Hintergrund)"),
       el("div", { class: "ofrow" }, phonePick, phoneName, phoneClear),
       phonePrev,
       el("label", { class: "oflbl" }, "Überschrift (optional)"), headline,
+      el("label", { class: "oflbl" }, "Preis (als Störer bzw. Preis-Zeile, optional) – z. B. „1 €\u201c"), price,
       el("label", { class: "oflbl" }, "Angebotsdauer (wird unten im Video angezeigt)"), period,
       el("label", { class: "oflbl" }, "Anzeigen bis (danach automatisch löschen)"), until,
       el("label", { class: "oflbl" }, "In welche Playlist?"), plBox,
