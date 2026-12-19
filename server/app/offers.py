@@ -25,6 +25,7 @@ IMG_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".heic"}
 DUR = 15          # Sekunden je Angebot
 FPS = 30
 W, H = 1080, 1920  # Hochkant
+M = 64             # Seitenrand
 
 # Markenfarben: Anbieter -> (Verlauf oben, Verlauf unten, Textfarbe, Akzentfarbe)
 BRANDS = {
@@ -116,6 +117,15 @@ def _gradient(top, bot, diag=0.35):
     return Image.fromarray(grad, "RGB").convert("RGBA")
 
 
+def _fit_resize(img, bw, bh):
+    """Bild unter Beibehaltung des Seitenverhältnisses in die Box einpassen (vergrößert
+    auch kleine Vorlagen – anders als thumbnail())."""
+    from PIL import Image
+    iw, ih = img.size
+    s = min(bw / iw, bh / ih)
+    return img.resize((max(1, round(iw * s)), max(1, round(ih * s))), Image.LANCZOS)
+
+
 def _place_phone(base_size, phone_path, box_w, box_h, final_x, final_y,
                  shadow_alpha=150, blur=36, dx=18, dy=34):
     """Freigestelltes Handy-PNG (Transparenz bleibt erhalten) mit Silhouetten-Schatten
@@ -125,7 +135,7 @@ def _place_phone(base_size, phone_path, box_w, box_h, final_x, final_y,
         ph = Image.open(phone_path).convert("RGBA")
     except Exception:
         return None, None
-    ph.thumbnail((box_w, box_h), Image.LANCZOS)
+    ph = _fit_resize(ph, box_w, box_h)
     a = ph.getchannel("A")
     if a.getextrema()[0] >= 250:      # kein transparenter Hintergrund -> Ecken abrunden
         ph = _rounded_image(ph, 40)
@@ -154,29 +164,71 @@ def _starburst(size, points, r_out, r_in, fill):
     return img
 
 
-def _price_stoerer(base, cx, cy, price, top, accent, S=420):
-    """Zacken-Störer mit Preis – klassischer Werbeprospekt-Look."""
+def _stoerer_image(price, top, accent, S=360):
+    """Zacken-Preis-Störer als eigenes kleines Bild (mit Schatten) – für die Animation.
+    Liefert das CxC-RGBA-Bild (C = S*1,35)."""
     from PIL import Image, ImageDraw, ImageFilter
+    C = int(S * 1.35)
+    off = (C - S) // 2
     star = _starburst(S, 18, S * 0.5, S * 0.40, (255, 255, 255, 255))
     star.alpha_composite(_starburst(S, 18, S * 0.455, S * 0.365, accent + (255,)))
     star.alpha_composite(_starburst(S, 18, S * 0.40, S * 0.325, (255, 255, 255, 255)))
-    star = star.rotate(-9, resample=Image.BICUBIC, expand=False)
-    sh = Image.new("RGBA", base.size, (0, 0, 0, 0))
-    sh.paste(Image.new("RGBA", star.size, (0, 0, 0, 120)),
-             (int(cx - S / 2) + 8, int(cy - S / 2) + 14), star.getchannel("A"))
-    base.alpha_composite(sh.filter(ImageFilter.GaussianBlur(22)))
-    base.alpha_composite(star, (int(cx - S / 2), int(cy - S / 2)))
-    d = ImageDraw.Draw(base)
+    sh = Image.new("RGBA", (C, C), (0, 0, 0, 0))
+    sh.paste(Image.new("RGBA", star.size, (0, 0, 0, 115)), (off + 6, off + 12), star.getchannel("A"))
+    img = Image.new("RGBA", (C, C), (0, 0, 0, 0))
+    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(18)))
+    img.alpha_composite(star, (off, off))
+    img = img.rotate(-8, resample=Image.BICUBIC, expand=False)
+    d = ImageDraw.Draw(img)
+    cx = cy = C / 2
     price_c = top if sum(top) < 430 else (0x20, 0x24, 0x2b)
-    nf = _font(42)
+    nf = _font(40)
     nw = _text_w(d, "nur", nf)
-    d.text((cx - nw / 2, cy - 104), "nur", font=nf, fill=(0x33, 0x33, 0x33))
-    pf, lines, ps = _fit_wrapped(d, price[:18], int(S * 0.64), 170, 104, 34, lh=1.0)
-    y = cy - 54
+    d.text((cx - nw / 2, cy - 96), "nur", font=nf, fill=(0x33, 0x33, 0x33))
+    pf, lines, ps = _fit_wrapped(d, price[:16], int(S * 0.62), 150, 98, 32, lh=1.0)
+    y = cy - 48
     for ln in lines:
         w = _text_w(d, ln, pf)
         d.text((cx - w / 2, y), ln, font=pf, fill=price_c)
         y += int(ps * 1.02)
+    return img
+
+
+def _check(d, cx, cy, r, circle, tick):
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=circle)
+    d.line([(cx - r * 0.42, cy + r * 0.02), (cx - r * 0.08, cy + r * 0.38), (cx + r * 0.46, cy - r * 0.40)],
+           fill=tick, width=max(3, int(r * 0.26)), joint="curve")
+
+
+def _draw_chips(content, feats, top, accent, y0):
+    """Vertrags-Features als umbrechende Chips (zentriert) – füllt die freie Fläche.
+    Gibt die Unterkante zurück."""
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(content)
+    f = _font(40)
+    gap, ch = 18, 74
+    maxw = W - 2 * M
+    chipw = lambda tx: _text_w(d, tx, f) + 120
+    rows, cur, curw = [], [], 0
+    for tx in feats:
+        w = chipw(tx)
+        if cur and curw + gap + w > maxw:
+            rows.append((cur, curw)); cur, curw = [], 0
+        curw += (gap if cur else 0) + w
+        cur.append((tx, w))
+    if cur:
+        rows.append((cur, curw))
+    txt_c = top if sum(top) < 470 else (0x20, 0x24, 0x2b)
+    y = y0
+    for row, roww in rows:
+        x = (W - roww) // 2
+        for tx, w in row:
+            _overlay_round(content, (x, y, x + w, y + ch), ch // 2, (255, 255, 255, 242))
+            _check(d, x + 44, y + ch // 2, 22, accent, (255, 255, 255))
+            d.text((x + 82, y + (ch - 40) // 2 - 3), tx, font=f, fill=txt_c)
+            x += w + gap
+        y += ch + 16
+    return y
 
 
 def _overlay_round(base, box, radius, fill, outline=None, ow=0):
@@ -198,178 +250,204 @@ def _put_screenshot_card(base, screenshot, card, radius, border=None, bw=0):
     pad = 28
     inner_w = (card[2] - card[0]) - 2 * pad
     inner_h = (card[3] - card[1]) - 2 * pad
-    shot = Image.open(screenshot).convert("RGB")
-    shot.thumbnail((inner_w, inner_h), Image.LANCZOS)
+    shot = _fit_resize(Image.open(screenshot).convert("RGB"), inner_w, inner_h)
     sx = card[0] + pad + (inner_w - shot.size[0]) // 2
     sy = card[1] + pad + (inner_h - shot.size[1]) // 2
     base.alpha_composite(_rounded_image(shot, 16), (sx, sy))
 
 
+def _card_box(screenshot, top_min, bottom):
+    """Kartenbox passend zum Seitenverhältnis des Screenshots (volle Breite, am unteren
+    Rand verankert) – so bleibt keine große weiße Fläche übrig."""
+    from PIL import Image
+    iw, ih = Image.open(screenshot).size
+    pad = 28
+    disp_w = (W - 2 * M) - 2 * pad
+    disp_h = disp_w * ih / iw
+    maxh = bottom - top_min - 2 * pad
+    if disp_h > maxh:                     # höhenbegrenzt -> Breite mitschrumpfen (keine weißen Ränder)
+        disp_h = maxh
+        disp_w = disp_h * iw / ih
+    card_w, card_h = disp_w + 2 * pad, disp_h + 2 * pad
+    x0 = (W - card_w) / 2
+    y0 = top_min + ((bottom - top_min) - card_h) / 2   # mittig in der freien Fläche
+    return (int(x0), int(y0), int(x0 + card_w), int(y0 + card_h))
+
+
+def _period_band(content, draw, period, top, accent, dark, glass=False):
+    pf = _font(44)
+    ptxt = period.strip()[:80]
+    size = 44
+    for size in range(44, 23, -2):
+        pf = _font(size)
+        if _text_w(draw, ptxt, pf) <= W - 2 * M - 90:
+            break
+    tw = _text_w(draw, ptxt, pf)
+    bh, by = 104, H - 206
+    band = ((W - (tw + 104)) // 2, by, (W + (tw + 104)) // 2, by + bh)
+    if glass:
+        _overlay_round(content, band, 52, (255, 255, 255, 34), outline=accent + (210,), ow=2)
+        tc = (255, 255, 255)
+    else:
+        _rounded_shadow(content, band, 52, (255, 255, 255, 244) if not dark else (26, 26, 26, 244), blur=20, dy=10)
+        tc = top if not dark else (255, 255, 255)
+    draw.text(((W - tw) // 2, by + (bh - size) // 2 - 4), ptxt, font=pf, fill=tc)
+
+
 def _build_base(screenshot: Path, headline: str, period: str, carrier: str,
-                phone_photo: Optional[Path], workdir: Path, style: str = "bold", price: str = ""):
-    """Komplettes Standbild (ohne Handy-Animationsversatz) als PNG bauen. Liefert (base_png, phone_png|None)."""
+                phone_photo: Optional[Path], workdir: Path, style: str = "bold",
+                price: str = "", features=None):
+    """Baut die Ebenen für das Video: Hintergrund, Inhalt, Handy, Störer.
+    Liefert (bg_png, content_png, phone_png|None, stoerer_png|None, (SX, SY))."""
     from PIL import Image, ImageDraw, ImageFilter
 
+    feats = [f.strip() for f in (features or []) if f and f.strip()][:6]
     c = carrier.lower().strip()
     top, bot, txt, accent = BRANDS.get(c, BRANDS[""])
     label = LABELS.get(c, LABELS[""])
-    M = 64
-    phone_png = None
+    dark_txt = (sum(txt) < 384)
+    content = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(content)
+    phone_png = stoerer_png = None
+    SX = SY = 0
 
     if style == "glass":
         # ---------- Elegant / Dark Glass ----------
-        base = _gradient(_mix(top, (10, 12, 18), 0.55), (6, 7, 11), diag=0.22)
-        glow = Image.new("RGBA", base.size, (0, 0, 0, 0))
+        bg = _gradient(_mix(top, (10, 12, 18), 0.55), (6, 7, 11), diag=0.22)
+        glow = Image.new("RGBA", bg.size, (0, 0, 0, 0))
         gd = ImageDraw.Draw(glow)
         gd.ellipse((W - 560, -220, W + 320, 560), fill=accent + (90,))
         gd.ellipse((-320, 760, 420, 1500), fill=_mix(top, (255, 255, 255), 0.2) + (60,))
-        base.alpha_composite(glow.filter(ImageFilter.GaussianBlur(150)))
-        draw = ImageDraw.Draw(base)
+        bg.alpha_composite(glow.filter(ImageFilter.GaussianBlur(150)))
 
-        # Kopf: feine Frost-Chip + Anbieter
         chip_f = _font(30)
-        ct = "ANGEBOT"
-        cw = _text_w(draw, ct, chip_f)
-        chip = (M, 80, M + cw + 56, 80 + 60)
-        _overlay_round(base, chip, 30, (255, 255, 255, 38), outline=(255, 255, 255, 90), ow=2)
-        draw.text((M + 28, 80 + 14), ct, font=chip_f, fill=(255, 255, 255))
-        draw.text((chip[2] + 22, 80 + 10), label, font=_font(38), fill=accent)
+        cw = _text_w(draw, "ANGEBOT", chip_f)
+        _overlay_round(content, (M, 80, M + cw + 56, 140), 30, (255, 255, 255, 38),
+                       outline=(255, 255, 255, 90), ow=2)
+        draw.text((M + 28, 94), "ANGEBOT", font=chip_f, fill=(255, 255, 255))
+        draw.text((M + cw + 78, 90), label, font=_font(38), fill=accent)
 
-        # Handy rechts
         ph_info = None
         if phone_photo:
-            pw, phh = 450, 820
-            fx = W - 30 - pw
-            phone_png, ph_info = _place_phone(base.size, phone_photo, pw, phh, fx, 140,
+            fx = W - 30 - 320
+            phone_png, ph_info = _place_phone((W, H), phone_photo, 420, 700, fx, 150,
                                               shadow_alpha=175, blur=46, dx=10, dy=42)
-
-        # Überschrift links
         head_right = (ph_info[0] - 24) if ph_info else (W - M)
+        y = 210
         if headline.strip():
-            hf, lines, hs = _fit_wrapped(draw, headline.strip()[:90], head_right - M, 430, 88, 40)
-            y = 210
+            hf, lines, hs = _fit_wrapped(draw, headline.strip()[:90], head_right - M, 300, 86, 40)
             for ln in lines:
                 draw.text((M, y), ln, font=hf, fill=(255, 255, 255))
                 y += int(hs * 1.1)
             if price.strip():
-                draw.text((M, y + 14), "nur", font=_font(36), fill=(210, 214, 222))
-                draw.text((M, y + 54), price.strip()[:22], font=_font(78), fill=accent)
-
-        # Glas-Karte mit Screenshot
-        card_top = 980 if (headline.strip() or phone_photo) else 360
-        card = (M, card_top, W - M, H - 250)
-        _put_screenshot_card(base, screenshot, card, 40, border=accent, bw=3)
-
-        # Angebotsdauer: Frost-Pill
+                draw.text((M, y + 10), "nur", font=_font(34), fill=(210, 214, 222))
+                draw.text((M, y + 48), price.strip()[:22], font=_font(74), fill=accent)
+                y += 150
+        feat_y = max(y + 24, 900)
+        chips_bottom = _draw_chips(content, feats, (255, 255, 255), accent, feat_y) if feats else feat_y
+        card = _card_box(screenshot, chips_bottom + 10, H - 250)
+        _put_screenshot_card(content, screenshot, card, 40, border=accent, bw=3)
         if period.strip():
-            pf = _font(42)
-            ptxt = period.strip()[:80]
-            for size in range(42, 23, -2):
-                pf = _font(size)
-                if _text_w(draw, ptxt, pf) <= W - 2 * M - 90:
-                    break
-            tw = _text_w(draw, ptxt, pf)
-            bh, by = 104, H - 216
-            band = ((W - (tw + 110)) // 2, by, (W + (tw + 110)) // 2, by + bh)
-            _overlay_round(base, band, 52, (255, 255, 255, 34), outline=accent + (210,), ow=2)
-            draw.text(((W - tw) // 2, by + (bh - size) // 2 - 4), ptxt, font=pf, fill=(255, 255, 255))
+            _period_band(content, draw, period, top, accent, dark_txt, glass=True)
 
     else:
         # ---------- Bold / Prospekt ----------
-        dark_txt = (sum(txt) < 384)
-        base = _gradient(top, bot, diag=0.4)
-        deco = Image.new("RGBA", base.size, (0, 0, 0, 0))
+        bg = _gradient(top, bot, diag=0.4)
+        deco = Image.new("RGBA", bg.size, (0, 0, 0, 0))
         dd = ImageDraw.Draw(deco)
-        dd.polygon([(0, 1120), (W, 980), (W, 1200), (0, 1340)], fill=accent + (46,))
-        dd.ellipse((-220, -280, 440, 380), fill=(255, 255, 255, 26))
-        dd.ellipse((W - 220, 300, W + 260, 860), fill=(255, 255, 255, 16))
-        base.alpha_composite(deco)
-        draw = ImageDraw.Draw(base)
+        dd.polygon([(0, 1180), (W, 1040), (W, 1250), (0, 1390)], fill=accent + (46,))
+        dd.ellipse((-240, -300, 440, 380), fill=(255, 255, 255, 24))
+        dd.ellipse((W - 180, 220, W + 280, 760), fill=(255, 255, 255, 14))
+        bg.alpha_composite(deco)
 
-        # Kopf
         pill_f = _font(34)
         pw_ = _text_w(draw, "ANGEBOT", pill_f)
-        pill = (M, 80, M + pw_ + 60, 80 + 68)
-        pill_fill = (255, 255, 255, 240) if not dark_txt else (26, 26, 26, 240)
-        draw.rounded_rectangle(pill, radius=34, fill=pill_fill)
-        draw.text((M + 30, 80 + 15), "ANGEBOT", font=pill_f, fill=(top if not dark_txt else (255, 255, 255)))
-        draw.text((pill[2] + 22, 80 + 12), label, font=_font(40), fill=txt)
+        _overlay_round(content, (M, 80, M + pw_ + 60, 148), 34,
+                       (255, 255, 255, 244) if not dark_txt else (26, 26, 26, 244))
+        draw.text((M + 30, 95), "ANGEBOT", font=pill_f, fill=(top if not dark_txt else (255, 255, 255)))
+        draw.text((M + pw_ + 82, 92), label, font=_font(40), fill=txt)
 
-        # Handy rechts (groß)
         ph_info = None
         if phone_photo:
-            pw, phh = 480, 880
-            fx = W - 24 - pw
-            phone_png, ph_info = _place_phone(base.size, phone_photo, pw, phh, fx, 130,
+            fx = W - 28 - 340
+            phone_png, ph_info = _place_phone((W, H), phone_photo, 420, 680, fx, 120,
                                               shadow_alpha=150, blur=38, dx=18, dy=34)
-
-        # Überschrift links
         head_right = (ph_info[0] - 20) if ph_info else (W - M)
         if headline.strip():
-            hf, lines, hs = _fit_wrapped(draw, headline.strip()[:90], head_right - M, 470, 96, 42)
-            y = 200
+            hf, lines, hs = _fit_wrapped(draw, headline.strip()[:90], head_right - M, 260, 90, 44)
+            y = 190
             for ln in lines:
                 draw.text((M + 3, y + 3), ln, font=hf, fill=(0, 0, 0, 90))
                 draw.text((M, y), ln, font=hf, fill=txt)
                 y += int(hs * 1.1)
 
-        # Karte mit Screenshot
-        card_top = 820 if (headline.strip() or phone_photo) else 320
-        card = (M - 6, card_top, W - M + 6, H - 250)
-        _put_screenshot_card(base, screenshot, card, 44)
-
-        # Preis-Störer (sitzt in der Lücke links über der oberen Kartenkante)
+        # Preis-Störer: eigenes Bild in der freien Zone links (unter der Überschrift)
         if price.strip():
-            _price_stoerer(base, 205, card_top - 48, price.strip(), top, accent)
+            st = _stoerer_image(price.strip(), top, accent, S=340)
+            scx, scy = M + 150, 580
+            SX, SY = int(scx - st.size[0] / 2), int(scy - st.size[1] / 2)
+            stoerer_png = st
 
-        # Angebotsdauer-Band unten
+        # Features als Chips (füllen die Fläche)
+        feat_y = 810
+        chips_bottom = _draw_chips(content, feats, top, accent, feat_y) if feats else feat_y
+        card = _card_box(screenshot, chips_bottom + 12, H - 250)
+        _put_screenshot_card(content, screenshot, card, 44)
+
         if period.strip():
-            pf = _font(44)
-            ptxt = period.strip()[:80]
-            for size in range(44, 23, -2):
-                pf = _font(size)
-                if _text_w(draw, ptxt, pf) <= W - 2 * M - 80:
-                    break
-            tw = _text_w(draw, ptxt, pf)
-            bh, by = 108, H - 216
-            band = ((W - (tw + 96)) // 2, by, (W + (tw + 96)) // 2, by + bh)
-            pill_fill = (255, 255, 255, 242) if not dark_txt else (26, 26, 26, 242)
-            _rounded_shadow(base, band, 54, pill_fill, blur=20, dy=10)
-            draw.text(((W - tw) // 2, by + (bh - size) // 2 - 4), ptxt, font=pf,
-                      fill=(top if not dark_txt else (255, 255, 255)))
+            _period_band(content, draw, period, top, accent, dark_txt, glass=False)
 
-    base_png = workdir / "base.png"
-    base.convert("RGB").save(base_png)
-    phone_file = None
+    bg_png = workdir / "bg.png"
+    content_png = workdir / "content.png"
+    bg.convert("RGB").save(bg_png)
+    content.save(content_png)
+    phone_file = stoerer_file = None
     if phone_png is not None:
         phone_file = workdir / "phone.png"
         phone_png.save(phone_file)
-    return base_png, phone_file
+    if stoerer_png is not None:
+        stoerer_file = workdir / "stoerer.png"
+        stoerer_png.save(stoerer_file)
+    return bg_png, content_png, phone_file, stoerer_file, (SX, SY)
+
+
+def _sm(a, b):
+    """ffmpeg-Ausdruck: weicher Übergang (smoothstep) zwischen a und b über die Zeit t."""
+    u = f"clip((t-{a})/{b - a},0,1)"
+    return f"({u}*{u}*(3-2*{u}))"
 
 
 def make_offer_video(screenshot: Path, headline: str, period: str, out: Path, workdir: Path,
                      carrier: str = "", phone_photo: Optional[Path] = None,
-                     style: str = "bold", price: str = ""):
-    """Baut aus dem Screenshot ein modernes 1080x1920-Video (15 s): Markenfarben vollbild,
-    freigestelltes Handy-Foto, Karte mit dem kompletten Screenshot, Angebotsdauer unten."""
-    base_png, phone_png = _build_base(screenshot, headline, period, carrier, phone_photo,
-                                      workdir, style=style, price=price)
-    fc = []
-    if phone_png:
-        # Handy fährt in den ersten 0,6 s von rechts ein
-        fc.append(f"[0:v]format=rgba[bg]")
-        fc.append(f"[1:v]format=rgba[ph]")
-        fc.append(f"[bg][ph]overlay=x='(1-min(1,t/0.6))*340':y=0:format=auto[cv]")
-        fc.append(f"[cv]fade=t=in:st=0:d=0.5,fade=t=out:st={DUR - 0.5}:d=0.5,format=yuv420p[v]")
-        inputs = ["-loop", "1", "-framerate", str(FPS), "-t", str(DUR), "-i", str(base_png),
-                  "-loop", "1", "-framerate", str(FPS), "-t", str(DUR), "-i", str(phone_png),
-                  "-f", "lavfi", "-t", str(DUR), "-i", "anullsrc=r=48000:cl=stereo"]
-        amap = "2:a"
-    else:
-        fc.append(f"[0:v]fade=t=in:st=0:d=0.5,fade=t=out:st={DUR - 0.5}:d=0.5,format=yuv420p[v]")
-        inputs = ["-loop", "1", "-framerate", str(FPS), "-t", str(DUR), "-i", str(base_png),
-                  "-f", "lavfi", "-t", str(DUR), "-i", "anullsrc=r=48000:cl=stereo"]
-        amap = "1:a"
+                     style: str = "bold", price: str = "", features=None):
+    """Baut ein modernes 1080x1920-Video (15 s) mit sanften, gestaffelten Animationen:
+    Inhalt blendet ein, Handy fährt weich herein und schwebt leicht, Preis-Störer poppt
+    mit dezenter Rotation. Markenfarben vollbild, Features als Chips, Screenshot lesbar."""
+    bg, content, phone, stoerer, (SX, SY) = _build_base(
+        screenshot, headline, period, carrier, phone_photo, workdir,
+        style=style, price=price, features=features)
+
+    inputs = ["-loop", "1", "-framerate", str(FPS), "-t", str(DUR), "-i", str(bg),
+              "-loop", "1", "-framerate", str(FPS), "-t", str(DUR), "-i", str(content)]
+    fc = ["[0:v]format=rgba[bg]",
+          f"[1:v]format=rgba,fade=t=in:st=0:d=0.55:alpha=1[c]",
+          f"[bg][c]overlay=x=0:y='(1-{_sm(0,0.55)})*24'[s1]"]
+    cur, idx = "[s1]", 2
+    if phone:
+        inputs += ["-loop", "1", "-framerate", str(FPS), "-t", str(DUR), "-i", str(phone)]
+        fc.append(f"[{idx}:v]format=rgba,fade=t=in:st=0.12:d=0.5:alpha=1[p]")
+        fc.append(f"{cur}[p]overlay=x='(1-{_sm(0.12,0.9)})*460':y='7*sin(2*PI*t/3.2)'[s2]")
+        cur = "[s2]"; idx += 1
+    if stoerer:
+        inputs += ["-loop", "1", "-framerate", str(FPS), "-t", str(DUR), "-i", str(stoerer)]
+        fc.append(f"[{idx}:v]rotate='(3*sin(2*PI*t/3.2))*PI/180':c=none:ow=iw:oh=ih,"
+                  f"fade=t=in:st=0.55:d=0.4:alpha=1[st]")
+        fc.append(f"{cur}[st]overlay=x={SX}:y='{SY}+(1-{_sm(0.55,1.0)})*(0-22)'[s3]")
+        cur = "[s3]"; idx += 1
+    inputs += ["-f", "lavfi", "-t", str(DUR), "-i", "anullsrc=r=48000:cl=stereo"]
+    amap = f"{idx}:a"
+    fc.append(f"{cur}fade=t=out:st={DUR - 0.5}:d=0.5,format=yuv420p[v]")
+
     (workdir / "filter.txt").write_text(";\n".join(fc))
     args = (["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"] + inputs +
             ["-filter_complex_script", str(workdir / "filter.txt"),
@@ -443,7 +521,7 @@ def make_offers_router(data_dir: Path, require_admin: Callable, register_media: 
     def create_offer(file: UploadFile = File(...), headline: str = Form(""), period: str = Form(""),
                      valid_until: str = Form(""), playlist_ids: str = Form("[]"),
                      carrier: str = Form(""), style: str = Form("bold"), price: str = Form(""),
-                     phone: Optional[UploadFile] = File(None)):
+                     features: str = Form(""), phone: Optional[UploadFile] = File(None)):
         ext = Path(file.filename or "").suffix.lower()
         if ext not in IMG_EXT:
             raise HTTPException(400, "Bitte einen Screenshot als Bild (PNG, JPG, WEBP) hochladen")
@@ -470,9 +548,10 @@ def make_offers_router(data_dir: Path, require_admin: Callable, register_media: 
         work.mkdir(parents=True)
         try:
             out = work / "offer.mp4"
+            feat_list = [l.strip() for l in (features or "").splitlines() if l.strip()][:6]
             make_offer_video(shot, headline, period, out, work,
                              carrier=carrier, phone_photo=phone_path,
-                             style=(style or "bold"), price=price)
+                             style=(style or "bold"), price=price, features=feat_list)
             title = (headline.strip() or "Angebot") + (f" – {period.strip()}" if period.strip() else "")
             m = register_media(out, f"{title[:110]}.mp4", "video/mp4", title[:110])
         finally:
@@ -485,7 +564,7 @@ def make_offers_router(data_dir: Path, require_admin: Callable, register_media: 
         rec = {"id": uuid.uuid4().hex, "media_id": m["id"], "headline": headline.strip()[:80],
                "period": period.strip()[:90], "valid_until": valid_until or "", "playlist_ids": pids,
                "carrier": carrier.lower().strip(), "style": (style or "bold"),
-               "price": price.strip()[:22], "created": time.time()}
+               "price": price.strip()[:22], "features": feat_list, "created": time.time()}
         with lock:
             save_reg([rec] + load_reg())
         return {**rec, "expired": False, "title": m["title"]}

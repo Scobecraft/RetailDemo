@@ -24,8 +24,9 @@ function ofInjectCss() {
   .ofcard { background: var(--panel, #1b1e24); border: 1px solid var(--line, #2a2e36); border-radius: 14px; padding: 20px; }
   .ofcard h2 { margin: 0 0 6px; }
   .ofcard .oflbl { display: block; margin: 14px 0 6px; font-weight: 600; font-size: 14px; }
-  .ofcard input[type=text], .ofcard input[type=date], .ofcard select { width: 100%; max-width: 520px; }
-  .ofcard select { padding: 8px 10px; border-radius: 8px; background: var(--panel, #1b1e24); color: inherit; border: 1px solid var(--line, #2a2e36); }
+  .ofcard input[type=text], .ofcard input[type=date], .ofcard select, .ofcard textarea { width: 100%; max-width: 520px; }
+  .ofcard select, .ofcard textarea { padding: 8px 10px; border-radius: 8px; background: var(--panel, #1b1e24); color: inherit; border: 1px solid var(--line, #2a2e36); }
+  .ofcard textarea { font: inherit; resize: vertical; }
   .ofrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
   .ofpls { display: flex; flex-wrap: wrap; gap: 10px 18px; }
   .ofpl { display: inline-flex; align-items: center; gap: 6px; }
@@ -88,6 +89,10 @@ function renderOffers() {
   // Preis (Störer im Bold-Stil / Preis im Glas-Stil)
   const price = el("input", { type: "text", maxlength: 22, placeholder: "z. B. 1 € oder 29,99 €" });
 
+  // Features (eine je Zeile) – füllen die Fläche als Chips
+  const features = el("textarea", { rows: 5, maxlength: 300,
+    placeholder: "Ein Vorteil pro Zeile, z. B.:\n256 GB Speicher\nUnbegrenztes Datenvolumen\n5G inklusive\n240 € Cashback" });
+
   const headline = el("input", { type: "text", maxlength: 80, placeholder: "z. B. Samsung Galaxy S25 mit Vodafone" });
   const period = el("input", { type: "text", maxlength: 90, placeholder: "z. B. Aktionszeitraum: 19.12. bis 24.12.2026" });
   const until = el("input", { type: "date", value: ofNextSaturday() });
@@ -117,6 +122,7 @@ function renderOffers() {
     fd.append("carrier", carrier.value || "");
     fd.append("style", style.value || "bold");
     fd.append("price", price.value.trim());
+    fd.append("features", features.value.trim());
     if (phoneFile.files[0]) fd.append("phone", phoneFile.files[0]);
     fd.append("playlist_ids", JSON.stringify(selectedPls()));
     btn.disabled = true; status.textContent = "Video wird erstellt – das dauert ein paar Sekunden …";
@@ -125,7 +131,7 @@ function renderOffers() {
       toast("Angebots-Video erstellt und in die Playlist gelegt");
       file.value = ""; pickName.textContent = "Noch kein Bild gewählt"; preview.style.display = "none";
       phoneFile.value = ""; phoneName.textContent = "optional"; phonePrev.style.display = "none"; phoneClear.style.display = "none";
-      headline.value = ""; period.value = ""; price.value = ""; status.textContent = "";
+      headline.value = ""; period.value = ""; price.value = ""; features.value = ""; status.textContent = "";
       await loadOfferList();
       if (typeof loadAll === "function") loadAll().catch(() => {}); // Mediathek/Playlists aktualisieren
     } catch (e) { status.textContent = "Fehler: " + e.message; }
@@ -145,6 +151,7 @@ function renderOffers() {
       phonePrev,
       el("label", { class: "oflbl" }, "Überschrift (optional)"), headline,
       el("label", { class: "oflbl" }, "Preis (als Störer bzw. Preis-Zeile, optional) – z. B. „1 €\u201c"), price,
+      el("label", { class: "oflbl" }, "Features / Vertragsvorteile (ein Punkt pro Zeile) – füllen die Fläche als Chips"), features,
       el("label", { class: "oflbl" }, "Angebotsdauer (wird unten im Video angezeigt)"), period,
       el("label", { class: "oflbl" }, "Anzeigen bis (danach automatisch löschen)"), until,
       el("label", { class: "oflbl" }, "In welche Playlist?"), plBox,
