@@ -391,10 +391,42 @@ def _build_base(headline: str, period: str, carrier: str, phone_photo: Optional[
         draw.text((M + 28, 93), "ANGEBOT", font=pill_f, fill=(top if not dark_txt else (255, 255, 255)))
     draw.text((M + pw_ + 78, 90), label, font=_font(40), fill=(accent if glass else txt))
 
-    # Handy-PNG: zentrales Bild oben (mittig)
+    # ----- Höhe der Infos UNTER dem Handy vorab messen, um das Handy passend zu skalieren -----
+    avail_w = W - 2 * M
+    hl_h = 0
+    if headline.strip():
+        _hf, _hlines, _hsize = _fit_wrapped(draw, headline.strip()[:70], avail_w, 400, 82, 44)
+        hl_h = len(_hlines) * int(_hsize * 1.08) + 6
+    tariff_h = 70 if tariff.strip() else 0
+    glass_price_h = 96 if (glass and price.strip()) else 0
+    chips_h = 0
+    if feats:
+        _cf = _font(40)
+        _gap, _ch = 18, 74
+        _rows, _curw, _has = 0, 0, False
+        for _tx in feats:
+            _w = _text_w(draw, _tx, _cf) + 120
+            if _has and _curw + _gap + _w > avail_w:
+                _rows += 1; _curw = 0; _has = False
+            _curw += (_gap if _has else 0) + _w; _has = True
+        if _has:
+            _rows += 1
+        chips_h = _rows * (_ch + 16)
+    sp_lines = 0
+    if smallprint.strip():
+        sp_lines = len(_wrap(draw, smallprint.strip()[:320], _font(24), avail_w - 40)[:4])
+    ceiling = (H - 236 - sp_lines * 30) if sp_lines else (H - 206 - 24)
+    content_need = hl_h + tariff_h + glass_price_h + 14 + chips_h
+
+    # Handy-PNG: zentrales Bild oben (mittig) – Höhe so wählen, dass die Infos darunter passen
+    PHONE_TOP = 140
+    phone_box_h = 880
+    if content_need:
+        max_bottom = ceiling - 44 - content_need
+        phone_box_h = int(max(470, min(880, max_bottom - PHONE_TOP)))
     ph_info = None
     if phone_photo:
-        phone_png, ph_info = _place_phone((W, H), phone_photo, 720, 880, None, 140,
+        phone_png, ph_info = _place_phone((W, H), phone_photo, 720, phone_box_h, None, PHONE_TOP,
                                           shadow_alpha=(175 if glass else 150),
                                           blur=(46 if glass else 40), dx=12, dy=38)
     phone_bottom = (ph_info[1] + ph_info[3]) if ph_info else 300
