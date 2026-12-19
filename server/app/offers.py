@@ -127,6 +127,21 @@ def _fit_resize(img, bw, bh):
     return img.resize((max(1, round(iw * s)), max(1, round(ih * s))), Image.LANCZOS)
 
 
+def _upscale_refine(img, target_long=1500):
+    """Vorlage automatisch hochskalieren (kleine Bilder) und schärfen/„refinen".
+    Alpha bleibt erhalten; Kanten werden leicht geglättet."""
+    from PIL import Image, ImageFilter
+    img = img.convert("RGBA")
+    long = max(img.size)
+    if long < target_long:
+        s = target_long / long
+        img = img.resize((round(img.size[0] * s), round(img.size[1] * s)), Image.LANCZOS)
+    r, g, b, a = img.split()
+    rgb = Image.merge("RGB", (r, g, b)).filter(ImageFilter.UnsharpMask(radius=2.0, percent=120, threshold=2))
+    a = a.filter(ImageFilter.GaussianBlur(0.4))  # harte Freistell-Kante leicht glätten
+    return Image.merge("RGBA", (*rgb.split(), a))
+
+
 def _place_phone(base_size, phone_path, box_w, box_h, final_x, final_y,
                  shadow_alpha=150, blur=36, dx=18, dy=34):
     """Freigestelltes Handy-PNG (Transparenz bleibt erhalten) mit Silhouetten-Schatten
@@ -136,7 +151,8 @@ def _place_phone(base_size, phone_path, box_w, box_h, final_x, final_y,
         ph = Image.open(phone_path).convert("RGBA")
     except Exception:
         return None, None
-    ph = _fit_resize(ph, box_w, box_h)
+    ph = _upscale_refine(ph)                 # automatisch hochskalieren + schärfen
+    ph = _fit_resize(ph, box_w, box_h)       # vollständig einpassen (nie abschneiden)
     a = ph.getchannel("A")
     if a.getextrema()[0] >= 250:      # kein transparenter Hintergrund -> Ecken abrunden
         ph = _rounded_image(ph, 40)
@@ -184,14 +200,19 @@ def _stoerer_image(price, top, accent, S=360):
     cx = cy = C / 2
     price_c = top if sum(top) < 430 else (0x20, 0x24, 0x2b)
     nf = _font(40)
-    nw = _text_w(d, "nur", nf)
-    d.text((cx - nw / 2, cy - 96), "nur", font=nf, fill=(0x33, 0x33, 0x33))
     pf, lines, ps = _fit_wrapped(d, price[:16], int(S * 0.62), 150, 98, 32, lh=1.0)
-    y = cy - 48
+    # Gesamthöhe des Blocks ("nur" + Preiszeilen) ermitteln und mittig setzen
+    nur_h = 50
+    line_h = int(ps * 1.04)
+    block_h = nur_h + len(lines) * line_h
+    y = cy - block_h / 2
+    nw = _text_w(d, "nur", nf)
+    d.text((cx - nw / 2, y), "nur", font=nf, fill=(0x33, 0x33, 0x33))
+    y += nur_h
     for ln in lines:
         w = _text_w(d, ln, pf)
         d.text((cx - w / 2, y), ln, font=pf, fill=price_c)
-        y += int(ps * 1.02)
+        y += line_h
     return img
 
 
@@ -367,7 +388,7 @@ def _build_base(headline: str, period: str, carrier: str, phone_photo: Optional[
     # Handy-PNG: zentrales Bild oben (mittig)
     ph_info = None
     if phone_photo:
-        phone_png, ph_info = _place_phone((W, H), phone_photo, 700, 810, None, 150,
+        phone_png, ph_info = _place_phone((W, H), phone_photo, 720, 880, None, 140,
                                           shadow_alpha=(175 if glass else 150),
                                           blur=(46 if glass else 40), dx=12, dy=38)
     phone_bottom = (ph_info[1] + ph_info[3]) if ph_info else 300
