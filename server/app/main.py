@@ -1277,7 +1277,7 @@ def web_me(request: Request):
     return {"user": user, "managed_by_env": from_env}
 
 
-WEB_SCRIPTS = ("druck-dashboard", "slicer", "gcode-preview", "editor", "youtube", "ops", "eggs", "converter", "theft", "label")
+WEB_SCRIPTS = ("druck-dashboard", "slicer", "gcode-preview", "editor", "youtube", "ops", "eggs", "converter", "theft", "label", "offers")
 
 
 @app.get("/", include_in_schema=False)
