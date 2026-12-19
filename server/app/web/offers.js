@@ -24,7 +24,8 @@ function ofInjectCss() {
   .ofcard { background: var(--panel, #1b1e24); border: 1px solid var(--line, #2a2e36); border-radius: 14px; padding: 20px; }
   .ofcard h2 { margin: 0 0 6px; }
   .ofcard .oflbl { display: block; margin: 14px 0 6px; font-weight: 600; font-size: 14px; }
-  .ofcard input[type=text], .ofcard input[type=date] { width: 100%; max-width: 520px; }
+  .ofcard input[type=text], .ofcard input[type=date], .ofcard select { width: 100%; max-width: 520px; }
+  .ofcard select { padding: 8px 10px; border-radius: 8px; background: var(--panel, #1b1e24); color: inherit; border: 1px solid var(--line, #2a2e36); }
   .ofrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
   .ofpls { display: flex; flex-wrap: wrap; gap: 10px 18px; }
   .ofpl { display: inline-flex; align-items: center; gap: 6px; }
@@ -54,6 +55,31 @@ function renderOffers() {
     if (f) { preview.src = URL.createObjectURL(f); preview.style.display = "block"; }
   });
 
+  // Handy-Foto (optional) – erscheint als freigestelltes Hero-Element
+  const phoneFile = el("input", { type: "file", accept: "image/*", style: "display:none" });
+  const phonePick = el("button", { class: "btn", type: "button", onclick: () => phoneFile.click() }, "Handy-Foto wählen");
+  const phonePrev = el("img", { style: "max-width:120px;max-height:200px;border-radius:10px;display:none;margin-top:10px;border:1px solid var(--line)" });
+  const phoneName = el("span", { class: "meta", style: "margin-left:10px" }, "optional");
+  const phoneClear = el("button", { class: "btn small", type: "button", style: "display:none", onclick: () => {
+    phoneFile.value = ""; phoneName.textContent = "optional"; phonePrev.style.display = "none"; phoneClear.style.display = "none";
+  } }, "Entfernen");
+  phoneFile.addEventListener("change", () => {
+    const f = phoneFile.files[0];
+    phoneName.textContent = f ? f.name : "optional";
+    if (f) { phonePrev.src = URL.createObjectURL(f); phonePrev.style.display = "block"; phoneClear.style.display = "inline-block"; }
+    else { phonePrev.style.display = "none"; phoneClear.style.display = "none"; }
+  });
+
+  // Anbieter -> bestimmt die Hintergrundfarben des Videos
+  const carrier = el("select", {},
+    el("option", { value: "" }, "Standard (expert-Orange)"),
+    el("option", { value: "vodafone" }, "Vodafone (Rot)"),
+    el("option", { value: "telekom" }, "Telekom (Magenta)"),
+    el("option", { value: "otelo" }, "otelo (Rot)"),
+    el("option", { value: "o2" }, "o2 (Blau)"),
+    el("option", { value: "freenet" }, "freenet (Hellblau)"),
+    el("option", { value: "congstar" }, "congstar (Gelb)"));
+
   const headline = el("input", { type: "text", maxlength: 80, placeholder: "z. B. Samsung Galaxy S25 mit Vodafone" });
   const period = el("input", { type: "text", maxlength: 90, placeholder: "z. B. Aktionszeitraum: 19.12. bis 24.12.2026" });
   const until = el("input", { type: "date", value: ofNextSaturday() });
@@ -80,12 +106,15 @@ function renderOffers() {
     fd.append("headline", headline.value.trim());
     fd.append("period", period.value.trim());
     fd.append("valid_until", until.value || "");
+    fd.append("carrier", carrier.value || "");
+    if (phoneFile.files[0]) fd.append("phone", phoneFile.files[0]);
     fd.append("playlist_ids", JSON.stringify(selectedPls()));
     btn.disabled = true; status.textContent = "Video wird erstellt – das dauert ein paar Sekunden …";
     try {
       await api("/api/admin/offers", { method: "POST", body: fd });
       toast("Angebots-Video erstellt und in die Playlist gelegt");
       file.value = ""; pickName.textContent = "Noch kein Bild gewählt"; preview.style.display = "none";
+      phoneFile.value = ""; phoneName.textContent = "optional"; phonePrev.style.display = "none"; phoneClear.style.display = "none";
       headline.value = ""; period.value = ""; status.textContent = "";
       await loadOfferList();
       if (typeof loadAll === "function") loadAll().catch(() => {}); // Mediathek/Playlists aktualisieren
@@ -99,6 +128,10 @@ function renderOffers() {
       el("p", { class: "sub" }, "Lade einen Screenshot eines Angebots hoch (z. B. aus dem Prospekt). Der Server macht daraus ein einheitliches Hochkant-Video für die Handys – der ganze Screenshot bleibt lesbar, auch das Kleingedruckte. Mit „Anzeigen bis\u201c wird das Video nach Ablauf automatisch gelöscht."),
       el("div", { class: "ofrow" }, pick, pickName),
       preview,
+      el("label", { class: "oflbl" }, "Anbieter (bestimmt die Farben im Hintergrund)"), carrier,
+      el("label", { class: "oflbl" }, "Handy-Foto (optional, erscheint als Hero-Bild)"),
+      el("div", { class: "ofrow" }, phonePick, phoneName, phoneClear),
+      phonePrev,
       el("label", { class: "oflbl" }, "Überschrift (optional)"), headline,
       el("label", { class: "oflbl" }, "Angebotsdauer (wird unten im Video angezeigt)"), period,
       el("label", { class: "oflbl" }, "Anzeigen bis (danach automatisch löschen)"), until,
