@@ -48,12 +48,12 @@ function renderOffers() {
 
   // Handy-Foto (freigestelltes PNG) – das zentrale Bild oben im Video
   const phoneFile = el("input", { type: "file", accept: "image/*", style: "display:none" });
-  const phonePick = el("button", { class: "btn", type: "button", onclick: () => phoneFile.click() }, "Handy-Foto (PNG) wählen");
+  const phonePick = el("button", { class: "btn", type: "button", onclick: () => phoneFile.click() }, "Eigenes Handy-Foto (PNG) wählen");
   const phonePrev = el("img", { style: "max-width:200px;max-height:340px;border-radius:10px;display:none;margin-top:10px;border:1px solid var(--line)" });
-  const phoneName = el("span", { class: "meta", style: "margin-left:10px" }, "Noch kein Bild gewählt");
+  const phoneName = el("span", { class: "meta", style: "margin-left:10px" }, "Standard: freigestelltes iPhone");
   phoneFile.addEventListener("change", () => {
     const f = phoneFile.files[0];
-    phoneName.textContent = f ? f.name : "Noch kein Bild gewählt";
+    phoneName.textContent = f ? f.name : "Standard: freigestelltes iPhone";
     if (f) { phonePrev.src = URL.createObjectURL(f); phonePrev.style.display = "block"; }
   });
 
@@ -102,9 +102,8 @@ function renderOffers() {
   const btn = el("button", { class: "btn primary", type: "button" }, "Video erstellen");
   btn.onclick = async () => {
     const f = phoneFile.files[0];
-    if (!f) { toast("Bitte zuerst ein Handy-Foto (PNG) wählen"); return; }
     const fd = new FormData();
-    fd.append("phone", f);
+    if (f) fd.append("phone", f);
     fd.append("headline", headline.value.trim());
     fd.append("tariff", tariff.value.trim());
     fd.append("period", period.value.trim());
@@ -119,7 +118,7 @@ function renderOffers() {
     try {
       await api("/api/admin/offers", { method: "POST", body: fd });
       toast("Angebots-Video erstellt und in die Playlist gelegt");
-      phoneFile.value = ""; phoneName.textContent = "Noch kein Bild gewählt"; phonePrev.style.display = "none";
+      phoneFile.value = ""; phoneName.textContent = "Standard: freigestelltes iPhone"; phonePrev.style.display = "none";
       headline.value = ""; tariff.value = ""; period.value = ""; price.value = "";
       features.value = ""; smallprint.value = ""; status.textContent = "";
       await loadOfferList();
@@ -131,7 +130,7 @@ function renderOffers() {
   page.replaceChildren(
     el("div", { class: "ofcard" },
       el("h2", {}, "Angebots-Video erstellen"),
-      el("p", { class: "sub" }, "Lade ein Handy-Foto als freigestelltes PNG (transparenter Hintergrund) hoch – es wird das zentrale Bild oben im Video. Darunter schreibt der Server die wichtigen Infos (Überschrift, Preis als Störer, Vertragsvorteile als Chips, optional Kleingedrucktes). Mit „Anzeigen bis\u201c wird das Video nach Ablauf automatisch gelöscht."),
+      el("p", { class: "sub" }, "Standardmäßig wird ein freigestelltes iPhone als zentrales Bild oben im Video genutzt – du kannst optional ein eigenes Handy-Foto (am besten freigestelltes PNG mit transparentem Hintergrund) hochladen. Darunter schreibt der Server die wichtigen Infos (Überschrift, Preis als Störer, Vertragsvorteile als Chips, optional Kleingedrucktes). Mit „Anzeigen bis\u201c wird das Video nach Ablauf automatisch gelöscht."),
       el("div", { class: "ofrow" }, phonePick, phoneName),
       phonePrev,
       el("label", { class: "oflbl" }, "Anbieter (bestimmt die Farben im Hintergrund)"), carrier,

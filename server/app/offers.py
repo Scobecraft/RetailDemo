@@ -23,6 +23,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FONT_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 IMG_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".heic"}
+# Freigestelltes Standard-Handy (transparentes PNG), falls kein eigenes Foto hochgeladen wird
+DEFAULT_PHONE = Path(__file__).resolve().parent / "assets" / "iphone16.png"
 DUR = 15          # Sekunden je Angebot
 FPS = 30
 W, H = 1080, 1920  # Hochkant
@@ -201,18 +203,22 @@ def _stoerer_image(price, top, accent, S=360):
     price_c = top if sum(top) < 430 else (0x20, 0x24, 0x2b)
     nf = _font(40)
     pf, lines, ps = _fit_wrapped(d, price[:16], int(S * 0.62), 150, 98, 32, lh=1.0)
-    # Gesamthöhe des Blocks ("nur" + Preiszeilen) ermitteln und mittig setzen
-    nur_h = 50
-    line_h = int(ps * 1.04)
-    block_h = nur_h + len(lines) * line_h
-    y = cy - block_h / 2
-    nw = _text_w(d, "nur", nf)
-    d.text((cx - nw / 2, y), "nur", font=nf, fill=(0x33, 0x33, 0x33))
-    y += nur_h
-    for ln in lines:
-        w = _text_w(d, ln, pf)
-        d.text((cx - w / 2, y), ln, font=pf, fill=price_c)
-        y += line_h
+    gap_np, gap_ll = 16, 6
+
+    # Über die echten Text-Begrenzungen exakt mittig stapeln
+    def bbox(txt, font):
+        return d.textbbox((0, 0), txt, font=font)  # (x0, y0, x1, y1)
+
+    items = [("nur", nf, bbox("nur", nf))] + [(ln, pf, bbox(ln, pf)) for ln in lines]
+    heights = [b[3] - b[1] for _, _, b in items]
+    gaps = [gap_np] + [gap_ll] * (len(lines) - 1)
+    total = sum(heights) + sum(gaps[:len(items) - 1])
+    y = cy - total / 2
+    for i, (txt, font, b) in enumerate(items):
+        w = b[2] - b[0]
+        col = (0x33, 0x33, 0x33) if txt == "nur" else price_c
+        d.text((cx - w / 2 - b[0], y - b[1]), txt, font=font, fill=col)  # Padding herausrechnen
+        y += (b[3] - b[1]) + (gaps[i] if i < len(gaps) else 0)
     return img
 
 
@@ -553,12 +559,14 @@ def make_offers_router(data_dir: Path, require_admin: Callable, register_media: 
         return sorted(out, key=lambda x: x.get("created", 0), reverse=True)
 
     @r.post("/api/admin/offers", dependencies=[Depends(require_admin)])
-    def create_offer(phone: UploadFile = File(...), headline: str = Form(""), period: str = Form(""),
+    def create_offer(phone: Optional[UploadFile] = File(None), headline: str = Form(""),
+                     period: str = Form(""),
                      valid_until: str = Form(""), playlist_ids: str = Form("[]"),
                      carrier: str = Form(""), style: str = Form("bold"), price: str = Form(""),
                      features: str = Form(""), tariff: str = Form(""), smallprint: str = Form("")):
-        pext = Path(phone.filename or "").suffix.lower()
-        if pext not in IMG_EXT:
+        has_phone = bool(phone and phone.filename)
+        pext = Path(phone.filename or "").suffix.lower() if has_phone else ""
+        if has_phone and pext not in IMG_EXT:
             raise HTTPException(400, "Bitte ein Handy-Foto als Bild hochladen (am besten ein "
                                      "freigestelltes PNG mit transparentem Hintergrund)")
         if valid_until and _expired(valid_until):
@@ -567,25 +575,29 @@ def make_offers_router(data_dir: Path, require_admin: Callable, register_media: 
             pids = [int(x) for x in json.loads(playlist_ids or "[]")][:20]
         except (ValueError, TypeError):
             pids = []
-        phone_path = indir / (uuid.uuid4().hex + pext)
-        with open(phone_path, "wb") as o:
-            while chunk := phone.file.read(1024 * 1024):
-                o.write(chunk)
+        phone_path = None
+        if has_phone:
+            phone_path = indir / (uuid.uuid4().hex + pext)
+            with open(phone_path, "wb") as o:
+                while chunk := phone.file.read(1024 * 1024):
+                    o.write(chunk)
         work = wdir / uuid.uuid4().hex
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir(parents=True)
         try:
             out = work / "offer.mp4"
             feat_list = [l.strip() for l in (features or "").splitlines() if l.strip()][:6]
+            phone_src = phone_path if phone_path else (DEFAULT_PHONE if DEFAULT_PHONE.exists() else None)
             make_offer_video(headline, period, out, work,
-                             carrier=carrier, phone_photo=phone_path,
+                             carrier=carrier, phone_photo=phone_src,
                              style=(style or "bold"), price=price, features=feat_list,
                              tariff=tariff, smallprint=smallprint)
             title = (headline.strip() or "Angebot") + (f" – {period.strip()}" if period.strip() else "")
             m = register_media(out, f"{title[:110]}.mp4", "video/mp4", title[:110])
         finally:
             shutil.rmtree(work, ignore_errors=True)
-            phone_path.unlink(missing_ok=True)
+            if phone_path:
+                phone_path.unlink(missing_ok=True)
         if pids:
             add_to_playlists(m["id"], pids)
         rec = {"id": uuid.uuid4().hex, "media_id": m["id"], "headline": headline.strip()[:80],
