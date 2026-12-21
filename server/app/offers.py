@@ -341,9 +341,43 @@ def _period_band(content, draw, period, top, accent, dark, glass=False):
     draw.text(((W - tw) // 2, by + (bh - size) // 2 - 4), ptxt, font=pf, fill=tc)
 
 
+# Höhe der monatlichen Preis-Pille (inkl. Abstand danach) für die Layout-Messung
+MONTHLY_H = 118
+
+
+def _monthly_pill(content, draw, monthly, top, accent, glass, y):
+    """Monatlicher Vertragspreis als auffällige, zentrierte Preis-Pille.
+    Bold: weiße Pille mit „mtl."-Tag (Akzent) + großem Preis in Markenfarbe.
+    Glas: dezente Glas-Pille. Gibt die neue Unterkante y zurück."""
+    txt = monthly.strip()[:24]
+    lf, pf = _font(34), _font(60)
+    label = "mtl."
+    lw, pw = _text_w(draw, label, lf), _text_w(draw, txt, pf)
+    gap, pad, ph = 22, 40, 108
+    tag_w = lw + 44
+    total = pad + tag_w + gap + pw + pad
+    x0 = (W - total) // 2
+    box = (x0, y, x0 + total, y + ph)
+    if glass:
+        _overlay_round(content, box, ph // 2, (255, 255, 255, 30), outline=accent + (220,), ow=2)
+        price_c, tag_fill, tag_tc = (255, 255, 255), accent + (255,), (255, 255, 255)
+    else:
+        _rounded_shadow(content, box, ph // 2, (255, 255, 255, 248), blur=22, dy=10)
+        price_c = top if sum(top) < 430 else (0x20, 0x24, 0x2b)
+        tag_fill, tag_tc = (accent + (255,)), (255, 255, 255)
+        if sum(accent) > 600:                      # heller Akzent (z. B. congstar) -> dunkler Tag-Text
+            tag_tc = (0x20, 0x24, 0x2b)
+    tx = x0 + pad
+    tag_box = (tx, y + (ph - 60) // 2, tx + tag_w, y + (ph + 60) // 2)
+    _overlay_round(content, tag_box, 30, tag_fill)
+    draw.text((tx + (tag_w - lw) // 2, y + (ph - 34) // 2 - 3), label, font=lf, fill=tag_tc)
+    draw.text((tx + tag_w + gap, y + (ph - 60) // 2 - 6), txt, font=pf, fill=price_c)
+    return y + ph
+
+
 def _build_base(headline: str, period: str, carrier: str, phone_photo: Optional[Path],
                 workdir: Path, style: str = "bold", price: str = "", features=None,
-                tariff: str = "", smallprint: str = ""):
+                tariff: str = "", smallprint: str = "", monthly: str = ""):
     """Baut die Ebenen für das Video: Hintergrund, Inhalt, Handy, Störer.
     Das Handy-PNG ist das zentrale Bild oben; alle wichtigen Infos stehen darunter
     (kein hineinkopierter Screenshot). Liefert (bg, content, phone|None, stoerer|None, (SX, SY))."""
@@ -398,6 +432,7 @@ def _build_base(headline: str, period: str, carrier: str, phone_photo: Optional[
         _hf, _hlines, _hsize = _fit_wrapped(draw, headline.strip()[:70], avail_w, 400, 82, 44)
         hl_h = len(_hlines) * int(_hsize * 1.08) + 6
     tariff_h = 70 if tariff.strip() else 0
+    monthly_h = MONTHLY_H if monthly.strip() else 0
     glass_price_h = 96 if (glass and price.strip()) else 0
     chips_h = 0
     if feats:
@@ -416,7 +451,7 @@ def _build_base(headline: str, period: str, carrier: str, phone_photo: Optional[
     if smallprint.strip():
         sp_lines = len(_wrap(draw, smallprint.strip()[:320], _font(24), avail_w - 40)[:4])
     ceiling = (H - 236 - sp_lines * 30) if sp_lines else (H - 206 - 24)
-    content_need = hl_h + tariff_h + glass_price_h + 14 + chips_h
+    content_need = hl_h + tariff_h + monthly_h + glass_price_h + 14 + chips_h
 
     # Handy-PNG: zentrales Bild oben (mittig) – Höhe so wählen, dass die Infos darunter passen
     PHONE_TOP = 140
@@ -450,6 +485,8 @@ def _build_base(headline: str, period: str, carrier: str, phone_photo: Optional[
     if tariff.strip():
         _ctext(draw, tariff.strip()[:60], _font(44), y, accent if glass else head_c)
         y += 70
+    if monthly.strip():
+        y = _monthly_pill(content, draw, monthly, top, accent, glass, y) + 10
     if glass and price.strip():
         _ctext(draw, "nur " + price.strip()[:22], _font(66), y + 6, accent)
         y += 96
@@ -492,13 +529,14 @@ def _sm(a, b):
 def make_offer_video(headline: str, period: str, out: Path, workdir: Path,
                      carrier: str = "", phone_photo: Optional[Path] = None,
                      style: str = "bold", price: str = "", features=None,
-                     tariff: str = "", smallprint: str = ""):
+                     tariff: str = "", smallprint: str = "", monthly: str = ""):
     """Baut ein modernes 1080x1920-Video (15 s) mit sanften, gestaffelten Animationen:
     Infos blenden ein, das Handy-PNG (zentrales Bild oben) schwebt leicht, der Preis-Störer
     poppt mit dezenter Rotation. Markenfarben vollbild, wichtige Infos als Text/Chips darunter."""
     bg, content, phone, stoerer, (SX, SY) = _build_base(
         headline, period, carrier, phone_photo, workdir,
-        style=style, price=price, features=features, tariff=tariff, smallprint=smallprint)
+        style=style, price=price, features=features, tariff=tariff,
+        smallprint=smallprint, monthly=monthly)
 
     inputs = ["-loop", "1", "-framerate", str(FPS), "-t", str(DUR), "-i", str(bg),
               "-loop", "1", "-framerate", str(FPS), "-t", str(DUR), "-i", str(content)]
@@ -595,7 +633,8 @@ def make_offers_router(data_dir: Path, require_admin: Callable, register_media: 
                      period: str = Form(""),
                      valid_until: str = Form(""), playlist_ids: str = Form("[]"),
                      carrier: str = Form(""), style: str = Form("bold"), price: str = Form(""),
-                     features: str = Form(""), tariff: str = Form(""), smallprint: str = Form("")):
+                     features: str = Form(""), tariff: str = Form(""), smallprint: str = Form(""),
+                     monthly: str = Form("")):
         has_phone = bool(phone and phone.filename)
         pext = Path(phone.filename or "").suffix.lower() if has_phone else ""
         if has_phone and pext not in IMG_EXT:
@@ -623,7 +662,7 @@ def make_offers_router(data_dir: Path, require_admin: Callable, register_media: 
             make_offer_video(headline, period, out, work,
                              carrier=carrier, phone_photo=phone_src,
                              style=(style or "bold"), price=price, features=feat_list,
-                             tariff=tariff, smallprint=smallprint)
+                             tariff=tariff, smallprint=smallprint, monthly=monthly)
             title = (headline.strip() or "Angebot") + (f" – {period.strip()}" if period.strip() else "")
             m = register_media(out, f"{title[:110]}.mp4", "video/mp4", title[:110])
         finally:
@@ -636,6 +675,7 @@ def make_offers_router(data_dir: Path, require_admin: Callable, register_media: 
                "period": period.strip()[:90], "valid_until": valid_until or "", "playlist_ids": pids,
                "carrier": carrier.lower().strip(), "style": (style or "bold"),
                "price": price.strip()[:22], "features": feat_list, "tariff": tariff.strip()[:60],
+               "monthly": monthly.strip()[:24],
                "smallprint": smallprint.strip()[:320], "created": time.time()}
         with lock:
             save_reg([rec] + load_reg())

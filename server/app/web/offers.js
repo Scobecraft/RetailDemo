@@ -72,8 +72,11 @@ function renderOffers() {
     el("option", { value: "bold" }, "Bold / Prospekt (kräftig, mit Preis-Störer)"),
     el("option", { value: "glass" }, "Elegant / Glas (dunkel, edel)"));
 
-  // Preis (Störer im Bold-Stil / Preis im Glas-Stil)
-  const price = el("input", { type: "text", maxlength: 22, placeholder: "z. B. 1 € oder 29,99 €" });
+  // Preis (Störer im Bold-Stil / Preis im Glas-Stil) = einmaliger Gerätepreis
+  const price = el("input", { type: "text", maxlength: 22, placeholder: "z. B. 1 € oder 339,-" });
+
+  // Monatlicher Vertragspreis – als auffällige Preis-Pille unter dem Tarif
+  const monthly = el("input", { type: "text", maxlength: 24, placeholder: "z. B. 49,95 € oder 29,99 €/Mon." });
 
   // Features (eine je Zeile) – füllen die Fläche als Chips
   const features = el("textarea", { rows: 5, maxlength: 300,
@@ -111,6 +114,7 @@ function renderOffers() {
     fd.append("carrier", carrier.value || "");
     fd.append("style", style.value || "bold");
     fd.append("price", price.value.trim());
+    fd.append("monthly", monthly.value.trim());
     fd.append("features", features.value.trim());
     fd.append("smallprint", smallprint.value.trim());
     fd.append("playlist_ids", JSON.stringify(selectedPls()));
@@ -119,7 +123,7 @@ function renderOffers() {
       await api("/api/admin/offers", { method: "POST", body: fd });
       toast("Angebots-Video erstellt und in die Playlist gelegt");
       phoneFile.value = ""; phoneName.textContent = "Standard: freigestelltes iPhone"; phonePrev.style.display = "none";
-      headline.value = ""; tariff.value = ""; period.value = ""; price.value = "";
+      headline.value = ""; tariff.value = ""; period.value = ""; price.value = ""; monthly.value = "";
       features.value = ""; smallprint.value = ""; status.textContent = "";
       await loadOfferList();
       if (typeof loadAll === "function") loadAll().catch(() => {}); // Mediathek/Playlists aktualisieren
@@ -137,7 +141,8 @@ function renderOffers() {
       el("label", { class: "oflbl" }, "Design-Stil"), style,
       el("label", { class: "oflbl" }, "Überschrift / Gerät (z. B. „iPhone 17 · 256 GB\u201c)"), headline,
       el("label", { class: "oflbl" }, "Tarif-Zeile (optional, z. B. „Vodafone Smart L\u201c)"), tariff,
-      el("label", { class: "oflbl" }, "Preis (als Störer, optional) – z. B. „1 €\u201c"), price,
+      el("label", { class: "oflbl" }, "Einmaliger Gerätepreis (als Störer, optional) – z. B. „1 €\u201c"), price,
+      el("label", { class: "oflbl" }, "Monatlicher Preis (optional, als Preis-Pille) – z. B. „49,95 €\u201c"), monthly,
       el("label", { class: "oflbl" }, "Features / Vertragsvorteile (ein Punkt pro Zeile) – füllen die Fläche als Chips"), features,
       el("label", { class: "oflbl" }, "Kleingedrucktes (optional, klein unten eingeblendet)"), smallprint,
       el("label", { class: "oflbl" }, "Angebotsdauer (wird unten im Video angezeigt)"), period,
